@@ -13,6 +13,7 @@ import android.webkit.*
 import android.widget.*
 
 class MainActivity : Activity() {
+    private val notices by lazy { NoticeCenter(this) }
     private val home = "https://app.sorodev.ir/"
     private lateinit var web: WebView
     private lateinit var overlay: LinearLayout
@@ -31,6 +32,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = FrameLayout(this)
         web = WebView(this)
+        notices.attach(web,home.trimEnd('/'))
         web.setBackgroundColor(Color.parseColor("#171C1F"))
         root.addView(web, FrameLayout.LayoutParams(-1,-1))
         overlay = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(Color.parseColor("#171C1F")); setPadding(32,32,32,32) }
@@ -56,8 +58,13 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) { if (!failed && trusted(Uri.parse(url))) overlay.visibility = View.GONE }
         }
         load()
+        notices.ask()
     }
-    override fun onResume() { super.onResume(); active = true; web.onResume(); handler.postDelayed(reconnect, 8000) }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 501) web.evaluateJavascript("window.dispatchEvent(new Event('soro-refresh'))", null)
+    }
+    override fun onResume() { super.onResume(); active = true; web.onResume(); web.evaluateJavascript("window.dispatchEvent(new Event('soro-refresh'))",null); handler.postDelayed(reconnect, 8000) }
     override fun onPause() { active = false; handler.removeCallbacks(reconnect); web.onPause(); super.onPause() }
     @Deprecated("Legacy back handling") override fun onBackPressed() { if (overlay.visibility != View.VISIBLE && web.canGoBack()) web.goBack() else super.onBackPressed() }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy() }

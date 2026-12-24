@@ -1,8 +1,8 @@
-# Soroindex Android 2.0.1
+# Soroindex Android 2.0.2
 
 Android 8+ native Kotlin application for https://web.soroindex.ir/.
 Based on version 1.1 from commit 2aad9c3 of soroush-salehi/Soroindex-Android.
-The application ID remains `ir.soroindex.app`. Version code is 4.
+The application ID remains `ir.soroindex.app`. Version code is 5.
 
 ## امکانات
 - نمایش تمام فضای اپ به وب‌اپ؛ نوار تنظیمات، دکمه رفرش، وضعیت آنلاین و تست اعلان بومی نسخه ۲.۰ حذف شدند.
@@ -12,18 +12,26 @@ The application ID remains `ir.soroindex.app`. Version code is 4.
 - حفظ امنیت WebView، دامنه HTTPS، شناسه و کانال اعلان نسخه قبلی.
 - در نصب‌های قبلی، انتخاب اعلان حفظ می‌شود. در صورت غیرفعال بودن اعلان، دکمه موجود اعلان در وب‌اپ (اگر با SoroAlerts یکپارچه شده باشد) می‌تواند پنجره جدید را باز کند.
 
-## Build
-Use JDK 17, Android SDK 35, Gradle 8.9.
-The GitHub Actions workflow runs lint and builds a debug APK on main and PRs.
-Open the Actions run, then download the artifact named Soroindex-Android-2.0.1.
-Locally: `gradle lintDebug assembleDebug`. Output:
-`app/build/outputs/apk/debug/app-debug.apk`.
+## Build (Release 2.0.2)
+Use JDK 17, Android SDK 35, Gradle 8.9. Target SDK 34 is retained for this direct-download build; this is not a Google Play submission build.
 
-A debug APK uses a debug signing key. An update to an already installed copy
-requires the same signing certificate; otherwise Android requires uninstalling
-the old copy (back up local data first). For production, create a release signing
-configuration using the existing release key and GitHub encrypted secrets, not
-tracked credentials. This source archive does not include signing keys.
+1. Use your existing production signing key if you have one. Otherwise generate a new key once on your own machine (outside the repo):
+
+```sh
+keytool -genkeypair -v -keystore "$HOME/soroindex-release.jks" -storetype PKCS12 -alias soroindex -keyalg RSA -keysize 2048 -validity 10000
+```
+
+2. Encode the key locally (`base64 -w 0 "$HOME/soroindex-release.jks"` on Linux). Do not share the key or Base64 string or commit them. Add repository Actions secrets in Settings > Secrets and variables > Actions > New repository secret:
+
+- `SORO_KEYSTORE_BASE64`: Base64-encoded keystore bytes
+- `SORO_STORE_PASSWORD`: keystore password
+- `SORO_KEY_ALIAS`: signing alias (`soroindex` for the command above)
+- `SORO_KEY_PASSWORD`: key password (same as store password for the PKCS12 command above)
+
+3. Upload the source including `.github/workflows/build.yml` to main. Push and pull request runs check lint and debug compilation only. For a signed APK, choose Actions > Build Android > Run workflow > main. Only this manual job on main accesses the signing secrets. It fails if any secret is missing and verifies the release APK before uploading it.
+4. Download artifact `Soroindex-Android-2.0.2-Release` from the successful manual run. Extract `SoroIndex.apk` and `SHA256SUMS.txt`. Test the APK before uploading it to `https://soroindex.ir/file/SoroIndex.apk`.
+
+Keep a secure offline backup of the same signing key and passwords for future updates. An existing debug-signed install cannot be updated with a different key; back up any local data before uninstalling the old app. Release signing does not disable Play Protect or guarantee no sideload warning. This package does not contain a private signing key. No actual GitHub build or device test was run in the packaging environment.
 
 ## Website notification integration
 

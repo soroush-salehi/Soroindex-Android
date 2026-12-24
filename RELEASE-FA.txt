@@ -1,0 +1,25 @@
+سورو ایندکس اندروید ۲.۰.۲ – راهنمای ساخت نسخه امضاشده
+
+۱. روی سیستم خودت (خارج از پوشه گیت‌هاب) با JDK 17 یا جدیدتر کلید بساز. اگر قبلاً کلید انتشار داری همان را استفاده کن و کلید جدید نساز.
+keytool -genkeypair -v -keystore "$HOME/soroindex-release.jks" -storetype PKCS12 -alias soroindex -keyalg RSA -keysize 2048 -validity 10000
+رمز قوی انتخاب کن و اطلاعات نام را وارد کن. کلید و رمز را پشتیبان بگیر.
+
+۲. روی لینوکس فرمان زیر را اجرا کن و خروجی را فقط در Secret گیت‌هاب وارد کن:
+base64 -w 0 "$HOME/soroindex-release.jks"
+در PowerShell ویندوز: [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME/soroindex-release.jks"))
+
+۳. در مخزن GitHub: Settings > Secrets and variables > Actions > New repository secret
+چهار Secret بساز:
+SORO_KEYSTORE_BASE64 = خروجی Base64
+SORO_STORE_PASSWORD = رمز کلید
+SORO_KEY_ALIAS = soroindex (یا نام کلید قبلی)
+SORO_KEY_PASSWORD = رمز کلید خصوصی (برای PKCS12 بالا همان رمز اول)
+هیچ کلید یا رمزی را در سورس، کامنت، چت یا مخزن عمومی قرار نده.
+
+۴. فایل‌های ZIP را استخراج و روی main آپلود کن؛ پوشه مخفی .github را فراموش نکن.
+۵. Actions > Build Android > Run workflow > main > Run workflow
+تیک سبز اجرای خودکار Push فقط نشان‌دهنده بررسی کد است. اجرای دستی لازم است.
+۶. از Artifacts اجرای دستی موفق، Soroindex-Android-2.0.2-Release را بگیر و SoroIndex.apk را استخراج کن.
+۷. روی گوشی تست کن، سپس در public_html/file/SoroIndex.apk قرار بده.
+
+اگر نسخه قبلی Debug باشد، به دلیل تفاوت امضا ممکن است نیاز به حذف نسخه قبلی باشد؛ قبل از آن از اطلاعات محلی پشتیبان بگیر. Play Protect را غیرفعال نکن؛ امضای Release تضمین حذف هشدار نیست. برای انتشار رسمی Google Play باید الزامات روز فروشگاه نیز بررسی شوند.

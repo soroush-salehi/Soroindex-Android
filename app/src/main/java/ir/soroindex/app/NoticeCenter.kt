@@ -26,7 +26,7 @@ class NoticeCenter(private val owner: Activity) {
         owner.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     fun isEnabled() = permitted() && manager.areNotificationsEnabled() &&
-        manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE &&
+        (manager.getNotificationChannel(channel)?.importance ?: NotificationManager.IMPORTANCE_NONE) != NotificationManager.IMPORTANCE_NONE &&
         (Build.VERSION.SDK_INT >= 33 || prefs.getBoolean("optIn", false))
 
     fun attach(web: WebView, origin: String) {
@@ -104,7 +104,7 @@ class NoticeCenter(private val owner: Activity) {
     }
 
     fun refreshPage() {
-        if (::page.isInitialized && !owner.isDestroyed) {
+        if (::page.isInitialized && !owner.isDestroyed && !owner.isFinishing) {
             page.evaluateJavascript("window.dispatchEvent(new Event('soro-refresh'))", null)
         }
     }
@@ -133,7 +133,7 @@ class NoticeCenter(private val owner: Activity) {
         val tap = PendingIntent.getActivity(owner,0,Intent(owner,MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = Notification.Builder(owner,channel)
-            .setSmallIcon(R.drawable.ic_notice).setContentTitle("Soroindex")
+            .setSmallIcon(R.drawable.ic_notice).setContentTitle(owner.getString(R.string.app_name))
             .setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
             .setAutoCancel(true).setContentIntent(tap).setVisibility(Notification.VISIBILITY_PRIVATE)
             .build()

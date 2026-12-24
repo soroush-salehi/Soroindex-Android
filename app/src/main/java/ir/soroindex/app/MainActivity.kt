@@ -11,6 +11,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.view.WindowInsets
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -36,6 +38,13 @@ class MainActivity : Activity() {
     private lateinit var retry: Button
     private lateinit var progress: ProgressBar
     private var failed = false
+    private var loading = false
+    private val loadTimeout = Runnable {
+        if (loading && !isDestroyed && !isFinishing) {
+            web.stopLoading()
+            error("ارتباط طولانی شد", "اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.")
+        }
+    }
     private var active = false
     private var callbackRegistered = false
     private var wasOnline = false
@@ -70,16 +79,21 @@ class MainActivity : Activity() {
         setColor(color); cornerRadius = dp(radius).toFloat()
     }
     private fun load() {
+        handler.removeCallbacks(loadTimeout)
         failed = false
+        loading = true
         overlay.visibility = View.VISIBLE
         retry.visibility = View.GONE
         message.text = "در حال اتصال به سوروایندکس…"
         hint.text = "لطفاً کمی صبر کنید"
         progress.visibility = View.VISIBLE
         if (connectivity?.activeNetwork == null) { error("اتصال اینترنت در دسترس نیست", "اینترنت را بررسی کنید؛ پس از اتصال دوباره تلاش می‌کنیم."); return }
+        handler.postDelayed(loadTimeout, 30000L)
         web.loadUrl(HOME)
     }
     private fun error(title: String, detail: String) {
+        handler.removeCallbacks(loadTimeout)
+        loading = false
         failed = true
         progress.visibility = View.INVISIBLE
         message.text = title
@@ -142,6 +156,14 @@ class MainActivity : Activity() {
         overlay.addView(retry, LinearLayout.LayoutParams(dp(180),dp(48)))
         content.addView(overlay, FrameLayout.LayoutParams(-1,-1))
         setContentView(content)
+        if (Build.VERSION.SDK_INT >= 35) {
+            content.setOnApplyWindowInsetsListener { view, insets ->
+                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
+            }
+            content.requestApplyInsets()
+        }
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) { request.deny() }
             override fun onGeolocationPermissionsShowPrompt(origin: String, cb: GeolocationPermissions.Callback) {
@@ -157,20 +179,29 @@ class MainActivity : Activity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                if (trusted(Uri.parse(url))) failed = false
+                if (trusted(Uri.parse(url)) && !failed) {
+                    loading = true
+                    handler.removeCallbacks(loadTimeout)
+                    handler.postDelayed(loadTimeout, 30000L)
+                }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, err: WebResourceError) {
                 if (request.isForMainFrame) error("ارتباط برقرار نشد", "اتصال اینترنت و دسترسی به سایت را بررسی کنید.")
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame && response.statusCode >= 500)
-                    error("سرور موقتاً در دسترس نیست", "کد خطا: ${response.statusCode}؛ کمی بعد دوباره تلاش کنید.")
+                if (request.isForMainFrame && response.statusCode >= 400)
+                    error("بارگذاری صفحه ناموفق بود", "کد خطا: ${response.statusCode}؛ دوباره تلاش کنید.")
             }
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) {
                 handler.cancel()
+                if (error.url == view.url || error.url == HOME) {
+                    this@MainActivity.error("اتصال امن برقرار نشد", "گواهی امنیتی سایت یا تاریخ و ساعت گوشی را بررسی کنید.")
+                }
             }
             override fun onPageFinished(view: WebView, url: String) {
                 if (!failed && trusted(Uri.parse(url))) {
+                    handler.removeCallbacks(loadTimeout)
+                    loading = false
                     overlay.visibility = View.GONE
                     notices.ask()
                 }
@@ -185,7 +216,7 @@ class MainActivity : Activity() {
         }
         updateNetworkState()
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) load()
-        else { overlay.visibility = View.GONE; notices.ask() }
+        else { overlay.visibility = View.GONE }
     }
 
     private fun openExternal(uri: Uri) {

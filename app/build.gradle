@@ -4,13 +4,13 @@ def releaseEnv = ['SORO_KEYSTORE_PATH', 'SORO_STORE_PASSWORD', 'SORO_KEY_ALIAS',
 def canSign = releaseEnv.values().every { it != null && !it.isEmpty() }
 android {
     namespace 'ir.soroindex.app'
-    compileSdk 35
+    compileSdk 36
     defaultConfig {
         applicationId 'ir.soroindex.app'
         minSdk 26
-        targetSdk 34
-        versionCode 5
-        versionName '2.0.2'
+        targetSdk 36
+        versionCode 6
+        versionName '2.0.3'
     }
     signingConfigs {
         if (canSign) {

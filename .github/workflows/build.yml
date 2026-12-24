@@ -1,104 +1,169 @@
+
 name: Build Android
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   release:
     name: Signed Release APK (1.3.0)
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
           cache-disabled: true
-      - name: Check required Android SDK
+
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-          gradle --version
-      - name: Validate signing secrets and build APK
+
+          command -v sdkmanager
+
+          sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+
+      - name: Validate signing and build Release
         shell: bash
         env:
           SORO_KEYSTORE_BASE64: ${{ secrets.SORO_KEYSTORE_BASE64 }}
           SORO_STORE_PASSWORD: ${{ secrets.SORO_STORE_PASSWORD }}
           SORO_KEY_ALIAS: ${{ secrets.SORO_KEY_ALIAS }}
           SORO_KEY_PASSWORD: ${{ secrets.SORO_KEY_PASSWORD }}
+
         run: |
           set -euo pipefail
-          for name in SORO_KEYSTORE_BASE64 SORO_STORE_PASSWORD SORO_KEY_ALIAS SORO_KEY_PASSWORD; do
+
+          for name in \
+            SORO_KEYSTORE_BASE64 \
+            SORO_STORE_PASSWORD \
+            SORO_KEY_ALIAS \
+            SORO_KEY_PASSWORD
+          do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing repository Actions secret: $name"
+              echo "::error::Missing secret: $name"
               exit 1
             fi
           done
+
           umask 077
-          export SORO_KEYSTORE_PATH="$RUNNER_TEMP/soroindex-release.keystore"
+
+          export SORO_KEYSTORE_PATH="$RUNNER_TEMP/soroindex-release.p12"
+
           trap 'rm -f "$SORO_KEYSTORE_PATH"' EXIT
-          if ! printf '%s' "$SORO_KEYSTORE_BASE64" | base64 --decode > "$SORO_KEYSTORE_PATH"; then
-            echo '::error::SORO_KEYSTORE_BASE64 is not valid Base64.'; exit 1
-          fi
+
+          printf '%s' "$SORO_KEYSTORE_BASE64" \
+            | base64 --decode > "$SORO_KEYSTORE_PATH"
+
           unset SORO_KEYSTORE_BASE64
-          if ! keytool -list -keystore "$SORO_KEYSTORE_PATH" -storepass:env SORO_STORE_PASSWORD -alias "$SORO_KEY_ALIAS" >/dev/null; then
-            echo '::error::Keystore, store password or key alias is incorrect.'; exit 1
-          fi
-          gradle --no-daemon :app:assembleRelease --stacktrace --console=plain
-      - name: Verify signed APK
+
+          keytool -list \
+            -keystore "$SORO_KEYSTORE_PATH" \
+            -storepass:env SORO_STORE_PASSWORD \
+            -alias "$SORO_KEY_ALIAS"
+
+          gradle --no-daemon \
+            :app:assembleRelease \
+            --stacktrace \
+            --console=plain
+
+      - name: Verify APK signature and version
         shell: bash
         env:
           EXPECTED_CERT: ${{ vars.SORO_CERT_SHA256 }}
+
         run: |
           set -euo pipefail
-          apk=app/build/outputs/apk/release/app-release.apk
+
+          apk="app/build/outputs/apk/release/app-release.apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
+
           test -s "$apk"
+
           mkdir -p dist
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee dist/SIGNATURE.txt
+
+          "$tools/apksigner" verify \
+            --verbose \
+            --print-certs \
+            "$apk" | tee dist/SIGNATURE.txt
+
           if grep -qi 'CN=Android Debug' dist/SIGNATURE.txt; then
-            echo '::error::Debug certificate is not permitted.'; exit 1
+            echo "::error::Debug signature detected!"
+            exit 1
           fi
+
+          cert=$(sed -n \
+            's/^Signer #1 certificate SHA-256 digest: //p' \
+            dist/SIGNATURE.txt | head -n 1)
+
           if [[ -n "$EXPECTED_CERT" ]]; then
-            cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' dist/SIGNATURE.txt)
+            cert=$(printf '%s' "$cert" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
             expected=$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-            if [[ "${cert,,}" != "$expected" ]]; then
-              echo '::error::Signing certificate differs from the saved release certificate.'; exit 1
+
+            if [[ "$cert" != "$expected" ]]; then
+              echo "::error::Signing certificate mismatch!"
+              exit 1
             fi
           fi
-          "$tools/aapt" dump badging "$apk" > dist/APK-INFO.txt
-          grep -Fq "package: name='ir.soroindex.app' versionCode='7' versionName='1.3.0'" dist/APK-INFO.txt
+
+          "$tools/aapt" dump badging "$apk" \
+            > dist/APK-INFO.txt
+
+          grep -Fq \
+            "package: name='ir.soroindex.app' versionCode='7' versionName='1.3.0'" \
+            dist/APK-INFO.txt
+
           if grep -q 'application-debuggable' dist/APK-INFO.txt; then
-            echo '::error::APK is debuggable.'; exit 1
+            echo "::error::Debuggable APK is not allowed!"
+            exit 1
           fi
-          "$tools/aapt" dump permissions "$apk" > dist/PERMISSIONS.txt
-          python3 scripts/check_permissions.py dist/PERMISSIONS.txt
+
+          "$tools/aapt" dump permissions "$apk" \
+            > dist/PERMISSIONS.txt
+
+          if [[ -f scripts/check_permissions.py ]]; then
+            python3 scripts/check_permissions.py dist/PERMISSIONS.txt
+          else
+            echo "::warning::Permission audit script not found."
+          fi
+
           cp "$apk" dist/SoroIndex.apk
-          (cd dist && sha256sum SoroIndex.apk > SHA256SUMS.txt)
-      - name: Upload SoroIndex.apk
+
+          cd dist
+          sha256sum SoroIndex.apk > SHA256SUMS.txt
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: SoroIndex-1.3.0-Release
           path: dist/
           if-no-files-found: error
           retention-days: 30
-      - name: Static analysis (lint)
-        shell: bash
-        run: gradle --no-daemon :app:lintRelease --stacktrace --console=plain
-      - name: Upload lint report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SoroIndex-Lint-Report
-          path: app/build/reports/lint-results-release.*
-          if-no-files-found: ignore

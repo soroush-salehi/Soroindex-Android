@@ -17,6 +17,7 @@ class NoticeCenter(private val owner: Activity) {
     private val channel = "soroindex.market"
     private lateinit var page: WebView
     private var asking = false
+    private var consentDialog: Dialog? = null
     private var supported = false
     private val recent = mutableListOf<Long>()
     private var lastAction = -10000L
@@ -64,27 +65,42 @@ class NoticeCenter(private val owner: Activity) {
     }
 
     fun ask(manual: Boolean = false) {
-        if (asking || (!manual && prefs.getBoolean("asked",false))) return
-        prefs.edit().putBoolean("asked",true).apply()
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (!permitted()) {
-                asking = true
-                owner.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),501)
-            }
-            return
-        }
+        if (!supported || asking || isEnabled() || owner.isFinishing || owner.isDestroyed ||
+            (!manual && prefs.getBoolean("asked", false))) return
+        prefs.edit().putBoolean("asked", true).apply()
         asking = true
-        AlertDialog.Builder(owner)
-            .setTitle("اعلان‌های سوروایندکس")
-            .setMessage("برای نمایش اعلان‌های سوروایندکس روی گوشی اجازه می‌دهید؟ (اعلان‌های وب فعلاً هنگام باز بودن برنامه دریافت می‌شوند.)")
-            .setNegativeButton("فعلاً نه", null)
-            .setPositiveButton("اجازه می‌دهم") { _, _ ->
-                prefs.edit().putBoolean("optIn",true).apply()
-                if (!isEnabled()) settings()
-            }.setOnDismissListener {
-                asking = false
-                refreshPage()
-            }.show()
+        val hasRuntimePermission = Build.VERSION.SDK_INT >= 33
+        val shouldOpenSettings = if (hasRuntimePermission) {
+            (permitted() && !isEnabled()) ||
+                (!permitted() && prefs.getBoolean("systemAsked", false) &&
+                    !owner.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+        } else {
+            prefs.getBoolean("optIn", false)
+        }
+        var launchingRuntimePrompt = false
+        consentDialog = PermissionDialog(owner).show(
+            openSettings = shouldOpenSettings,
+            onAccept = {
+                if (hasRuntimePermission && !shouldOpenSettings && !permitted()) {
+                    launchingRuntimePrompt = true
+                    prefs.edit().putBoolean("systemAsked", true).apply()
+                    consentDialog?.dismiss()
+                    owner.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 501)
+                } else {
+                    if (!hasRuntimePermission) prefs.edit().putBoolean("optIn", true).apply()
+                    consentDialog?.dismiss()
+                    if (!isEnabled()) settings()
+                    refreshPage()
+                }
+            },
+            onDismiss = {
+                consentDialog = null
+                if (!launchingRuntimePrompt) {
+                    asking = false
+                    refreshPage()
+                }
+            }
+        )
     }
 
     fun refreshPage() {
@@ -100,19 +116,12 @@ class NoticeCenter(private val owner: Activity) {
 
     fun requestFromUser() {
         if (asking) return
-        if (Build.VERSION.SDK_INT < 33 && !prefs.getBoolean("optIn", false)) {
-            ask(true)
-        } else if (Build.VERSION.SDK_INT >= 33 && !permitted() &&
-            owner.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
-            ask(true)
-        } else {
-            settings()
-        }
+        if (isEnabled()) settings() else ask(true)
     }
 
-    fun test(): Boolean {
-        if (!isEnabled()) return false
-        return post("اعلان آزمایشی سوروایندکس با موفقیت ارسال شد.", "native-test")
+    fun destroy() {
+        consentDialog?.dismiss()
+        consentDialog = null
     }
 
     private fun post(body: String, tag: String): Boolean {

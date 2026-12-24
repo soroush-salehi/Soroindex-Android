@@ -1,22 +1,21 @@
-# Soroindex Android 2.0.0
+# Soroindex Android 2.0.1
 
 Android 8+ native Kotlin application for https://web.soroindex.ir/.
 Based on version 1.1 from commit 2aad9c3 of soroush-salehi/Soroindex-Android.
-The application ID remains `ir.soroindex.app`. Version code is 3.
+The application ID remains `ir.soroindex.app`. Version code is 4.
 
 ## امکانات
-- نوار بومی برنامه، وضعیت شبکه، بارگذاری و تازه‌سازی، تلاش دوباره پس از بازگشت شبکه
-- مدیریت مجوز اعلان اندروید ۱۳ به بعد و رضایت در نسخه‌های قدیمی‌تر
-- اعلان آزمایشی مستقل از API سایت، میانبر تنظیمات اعلان گوشی
-- تنظیم بازخورد لمسی، جلوگیری اختیاری از اسکرین‌شات، اشتراک‌گذاری لینک اصلی
-- پاک‌سازی کش بدون حذف کوکی، باز کردن دامنه در مرورگر، پیام خطای اتصال/سرور
-- محدودیت مبدأ WebView به دامنه HTTPS اصلی، منع محتوای ناامن و مجوز دوربین و میکروفون
-- حفظ شناسه برنامه و کانال اعلان قبلی
+- نمایش تمام فضای اپ به وب‌اپ؛ نوار تنظیمات، دکمه رفرش، وضعیت آنلاین و تست اعلان بومی نسخه ۲.۰ حذف شدند.
+- پنجره اختصاصی رضایت اعلان با رنگ‌بندی تیره و فیروزه‌ای، دکمه فعال‌سازی و گزینه فعلاً نه.
+- اندروید ۱۳ به بعد پس از تأیید کاربر دیالوگ مجوز سیستم‌عامل را باز می‌کند؛ ظاهر آن در اختیار اندروید است.
+- تلاش خودکار پس از بازگشت شبکه و نمایش دکمه تلاش دوباره فقط هنگام خطا.
+- حفظ امنیت WebView، دامنه HTTPS، شناسه و کانال اعلان نسخه قبلی.
+- در نصب‌های قبلی، انتخاب اعلان حفظ می‌شود. در صورت غیرفعال بودن اعلان، دکمه موجود اعلان در وب‌اپ (اگر با SoroAlerts یکپارچه شده باشد) می‌تواند پنجره جدید را باز کند.
 
 ## Build
 Use JDK 17, Android SDK 35, Gradle 8.9.
 The GitHub Actions workflow runs lint and builds a debug APK on main and PRs.
-Open the Actions run, then download the artifact named Soroindex-Android-2.0.0.
+Open the Actions run, then download the artifact named Soroindex-Android-2.0.1.
 Locally: `gradle lintDebug assembleDebug`. Output:
 `app/build/outputs/apk/debug/app-debug.apk`.
 
@@ -57,20 +56,21 @@ window.SoroAlerts?.postMessage(JSON.stringify({
 ```
 The web app should listen for `soro-refresh` and recheck status on return
 from Android settings. Browser users should continue using the existing web
-push flow, not this Android-only bridge. The app's native test button verifies
-the Android notification path alone. Real background push while the app is
+push flow, not this Android-only bridge. Real background push while the app is
 closed requires server integration (e.g. Firebase Cloud Messaging with the
 Android package configuration, backend token registration and sending).
 No Firebase configuration, background push, or server changes are included.
 
 ## Device and CI checklist (not yet run)
-- Android 8–12: decline the consent dialog, request again using settings,
-  send a native test notification, disable the Android channel.
+- Android 8–12: decline the consent dialog, request again from the integrated website button,
+  send a real test notification from the web app, disable the Android channel.
 - Android 13+: deny then enable OS notification permission, test again.
 - Confirm successful login, dashboard, real web alerts after integration;
   note cookies from the old domain are not transferable.
 - Airplane mode and reconnection, TLS certificate errors, HTTP 5xx,
   hardware back, rotate the screen, return from Android settings.
-- Verify screenshot protection can be toggled and external links open only
-  outside the app with user intent.
+- Verify the full web content area is visible with no Android toolbar.
+- Verify branded consent and the system permission confirmation are both readable;
+  test the secondary button, back, rotation, and returning from settings.
+- Verify external links open only outside the app with user intent.
 - Verify notification handling on a physical Android device.

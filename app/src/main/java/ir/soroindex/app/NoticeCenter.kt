@@ -24,7 +24,7 @@ class NoticeCenter(private val owner: Activity) {
     private fun permitted() = Build.VERSION.SDK_INT < 33 ||
         owner.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun enabled() = permitted() && manager.areNotificationsEnabled() &&
+    fun isEnabled() = permitted() && manager.areNotificationsEnabled() &&
         manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE &&
         (Build.VERSION.SDK_INT >= 33 || prefs.getBoolean("optIn", false))
 
@@ -42,16 +42,15 @@ class NoticeCenter(private val owner: Activity) {
             if (raw.length > 6000) return@addWebMessageListener
             val data = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
             when (data.optString("action")) {
-                "status" -> reply.postMessage(if (enabled()) "on" else "off")
+                "status" -> reply.postMessage(if (isEnabled()) "on" else "off")
                 "settings" -> if (owner.hasWindowFocus()) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (now - lastAction >= 1500) {
                         lastAction = now
-                        if (Build.VERSION.SDK_INT < 33 && !prefs.getBoolean("optIn", false)) ask(true)
-                        else settings()
+                        requestFromUser()
                     }
                 }
-                "show" -> if (!asking && enabled()) post(data.optString("body").trim(),data.optString("tag").take(100))
+                "show" -> if (!asking && isEnabled()) post(data.optString("body").trim(),data.optString("tag").take(100))
             }
         }
     }
@@ -65,32 +64,63 @@ class NoticeCenter(private val owner: Activity) {
     }
 
     fun ask(manual: Boolean = false) {
-        if (!supported || asking || (!manual && prefs.getBoolean("asked",false))) return
+        if (asking || (!manual && prefs.getBoolean("asked",false))) return
         prefs.edit().putBoolean("asked",true).apply()
         if (Build.VERSION.SDK_INT >= 33) {
-            if (!permitted()) owner.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),501)
+            if (!permitted()) {
+                asking = true
+                owner.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),501)
+            }
             return
         }
         asking = true
         AlertDialog.Builder(owner)
             .setTitle("اعلان‌های سوروایندکس")
-            .setMessage("وقتی برنامه باز است، اطلاعیه‌ها را روی گوشی دریافت می‌کنید. اجازه می‌دهید؟")
+            .setMessage("برای نمایش اعلان‌های سوروایندکس روی گوشی اجازه می‌دهید؟ (اعلان‌های وب فعلاً هنگام باز بودن برنامه دریافت می‌شوند.)")
             .setNegativeButton("فعلاً نه", null)
             .setPositiveButton("اجازه می‌دهم") { _, _ ->
                 prefs.edit().putBoolean("optIn",true).apply()
-                if (!enabled()) settings()
+                if (!isEnabled()) settings()
             }.setOnDismissListener {
                 asking = false
-                if (!owner.isDestroyed) page.evaluateJavascript("window.dispatchEvent(new Event('soro-refresh'))",null)
+                refreshPage()
             }.show()
     }
 
-    private fun post(body: String, tag: String) {
-        if (body.isBlank() || body.length > 1500 || tag.isBlank()) return
+    fun refreshPage() {
+        if (::page.isInitialized && !owner.isDestroyed) {
+            page.evaluateJavascript("window.dispatchEvent(new Event('soro-refresh'))", null)
+        }
+    }
+
+    fun onPermissionResult() {
+        asking = false
+        refreshPage()
+    }
+
+    fun requestFromUser() {
+        if (asking) return
+        if (Build.VERSION.SDK_INT < 33 && !prefs.getBoolean("optIn", false)) {
+            ask(true)
+        } else if (Build.VERSION.SDK_INT >= 33 && !permitted() &&
+            owner.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            ask(true)
+        } else {
+            settings()
+        }
+    }
+
+    fun test(): Boolean {
+        if (!isEnabled()) return false
+        return post("اعلان آزمایشی سوروایندکس با موفقیت ارسال شد.", "native-test")
+    }
+
+    private fun post(body: String, tag: String): Boolean {
+        if (body.isBlank() || body.length > 1500 || tag.isBlank()) return false
         val now = android.os.SystemClock.elapsedRealtime()
         recent.removeAll { now - it > 60000 }
-        if (recent.size >= 8) return
-        if (tag.startsWith("admin-") && prefs.getStringSet("seen",emptySet())?.contains(tag) == true) return
+        if (recent.size >= 8) return false
+        if (tag.startsWith("admin-") && prefs.getStringSet("seen",emptySet())?.contains(tag) == true) return false
         val tap = PendingIntent.getActivity(owner,0,Intent(owner,MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = Notification.Builder(owner,channel)
@@ -99,7 +129,7 @@ class NoticeCenter(private val owner: Activity) {
             .setAutoCancel(true).setContentIntent(tap).setVisibility(Notification.VISIBILITY_PRIVATE)
             .build()
         try {
-            if (Build.VERSION.SDK_INT >= 33 && owner.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            if (Build.VERSION.SDK_INT >= 33 && owner.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
             manager.notify(tag,1,notification)
             recent.add(now)
             if (tag.startsWith("admin-")) {
@@ -107,6 +137,7 @@ class NoticeCenter(private val owner: Activity) {
                 seen.add(tag)
                 prefs.edit().putStringSet("seen",seen).apply()
             }
-        } catch (_: SecurityException) { return }
+        } catch (_: SecurityException) { return false }
+        return true
     }
 }

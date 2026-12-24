@@ -1,7 +1,76 @@
-# Soroindex Android 1.1
+# Soroindex Android 2.0.0
 
-Copy app/ and gradle.properties into the repository root. Keep the working GitHub Actions workflow or use the one included here. Build with JDK 17, Gradle 8.9 and SDK 35. Debug builds are for testing. Use the same signing key to install updates over existing builds. Back up local data before removing any installation.
+Android 8+ native Kotlin application for https://web.soroindex.ir/.
+Based on version 1.1 from commit 2aad9c3 of soroush-salehi/Soroindex-Android.
+The application ID remains `ir.soroindex.app`. Version code is 3.
 
-Deploy the companion web patch at https://app.sorodev.ir/ first. The trusted origin comes from MainActivity.home. Keep trusted() in sync if moving domains. Requires an up-to-date Android System WebView with WEB_MESSAGE_LISTENER. Admin notices are delivered while the app is visible. Price alerts and market reports have a separate toggle. No background push service.
+## امکانات
+- نوار بومی برنامه، وضعیت شبکه، بارگذاری و تازه‌سازی، تلاش دوباره پس از بازگشت شبکه
+- مدیریت مجوز اعلان اندروید ۱۳ به بعد و رضایت در نسخه‌های قدیمی‌تر
+- اعلان آزمایشی مستقل از API سایت، میانبر تنظیمات اعلان گوشی
+- تنظیم بازخورد لمسی، جلوگیری اختیاری از اسکرین‌شات، اشتراک‌گذاری لینک اصلی
+- پاک‌سازی کش بدون حذف کوکی، باز کردن دامنه در مرورگر، پیام خطای اتصال/سرور
+- محدودیت مبدأ WebView به دامنه HTTPS اصلی، منع محتوای ناامن و مجوز دوربین و میکروفون
+- حفظ شناسه برنامه و کانال اعلان قبلی
 
-Check the first launch prompt, deny once, reopen, open the bell, enable notifications and send a test. Test Android 8–12 and 13+ separately.
+## Build
+Use JDK 17, Android SDK 35, Gradle 8.9.
+The GitHub Actions workflow runs lint and builds a debug APK on main and PRs.
+Open the Actions run, then download the artifact named Soroindex-Android-2.0.0.
+Locally: `gradle lintDebug assembleDebug`. Output:
+`app/build/outputs/apk/debug/app-debug.apk`.
+
+A debug APK uses a debug signing key. An update to an already installed copy
+requires the same signing certificate; otherwise Android requires uninstalling
+the old copy (back up local data first). For production, create a release signing
+configuration using the existing release key and GitHub encrypted secrets, not
+tracked credentials. This source archive does not include signing keys.
+
+## Website notification integration
+
+The bridge from v1.1 is still called `SoroAlerts`. It accepts messages only from
+the main frame of https://web.soroindex.ir. The website needs to explicitly
+integrate it; Android WebView does not implement browser Web Push in the
+same way as Chrome. The app does not pretend a Web Push subscription succeeded.
+
+Example for the website's real existing notification button:
+```js
+if (window.SoroAlerts) {
+  window.SoroAlerts.onmessage = event => {
+    // Update the actual settings UI from event.data ("on" / "off").
+  };
+  window.SoroAlerts.postMessage(JSON.stringify({action: "status"}));
+}
+```
+On a click to activate notifications:
+```js
+if (window.SoroAlerts) {
+  window.SoroAlerts.postMessage(JSON.stringify({action: "settings"}));
+}
+```
+On receiving an actual alert from the existing authorized application API,
+while the WebView is active, use:
+```js
+window.SoroAlerts?.postMessage(JSON.stringify({
+  action: "show", body: alert.body, tag: String(alert.id)
+}));
+```
+The web app should listen for `soro-refresh` and recheck status on return
+from Android settings. Browser users should continue using the existing web
+push flow, not this Android-only bridge. The app's native test button verifies
+the Android notification path alone. Real background push while the app is
+closed requires server integration (e.g. Firebase Cloud Messaging with the
+Android package configuration, backend token registration and sending).
+No Firebase configuration, background push, or server changes are included.
+
+## Device and CI checklist (not yet run)
+- Android 8–12: decline the consent dialog, request again using settings,
+  send a native test notification, disable the Android channel.
+- Android 13+: deny then enable OS notification permission, test again.
+- Confirm successful login, dashboard, real web alerts after integration;
+  note cookies from the old domain are not transferable.
+- Airplane mode and reconnection, TLS certificate errors, HTTP 5xx,
+  hardware back, rotate the screen, return from Android settings.
+- Verify screenshot protection can be toggled and external links open only
+  outside the app with user intent.
+- Verify notification handling on a physical Android device.

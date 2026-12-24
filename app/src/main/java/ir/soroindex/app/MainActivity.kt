@@ -232,12 +232,12 @@ class MainActivity : Activity() {
         web.saveState(outState); super.onSaveInstanceState(outState)
     }
     override fun onResume() {
-        super.onResume(); active = true; web.onResume(); updateNetworkState()
+        super.onResume(); active = true; web.onResume(); val reconnected = !wasOnline && online(); updateNetworkState()
         if (!callbackRegistered) {
             runCatching { connectivity?.registerDefaultNetworkCallback(networkCallback); callbackRegistered = connectivity != null }
         }
         notices.refreshPage()
-        if (failed && online()) load()
+        if (failed && reconnected) load()
     }
     override fun onPause() {
         active = false
